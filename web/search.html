@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RAG 查询页面</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: #f5f7fa;
+      }
+      .container {
+        max-width: 840px;
+        margin: 48px auto;
+        background: #ffffff;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .link {
+        color: #2563eb;
+        text-decoration: none;
+        font-size: 14px;
+      }
+      .hint {
+        color: #475569;
+        margin-bottom: 16px;
+      }
+      textarea,
+      input[type="number"] {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 14px;
+        margin-bottom: 12px;
+      }
+      button {
+        background: #2563eb;
+        color: #ffffff;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: not-allowed;
+        background: #94a3b8;
+      }
+      #status {
+        margin-top: 14px;
+        margin-bottom: 12px;
+      }
+      .error {
+        color: #b91c1c;
+      }
+      .answer-card {
+        border: 1px solid #bfdbfe;
+        background: #eff6ff;
+        border-radius: 10px;
+        padding: 14px;
+        margin-bottom: 16px;
+      }
+      .answer-title {
+        font-weight: 700;
+        color: #1d4ed8;
+        margin-bottom: 8px;
+      }
+      .answer-text {
+        white-space: pre-wrap;
+        color: #0f172a;
+        line-height: 1.6;
+      }
+      .result-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      .meta {
+        font-size: 12px;
+        color: #475569;
+        margin-bottom: 8px;
+      }
+      .text {
+        white-space: pre-wrap;
+        color: #0f172a;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="topbar">
+        <h1>RAG 查询页面</h1>
+        <a class="link" href="/">去上传页面</a>
+      </div>
+      <div class="hint">输入问题后，会先检索相关文档片段，再调用千问模型基于检索结果生成解析答案。</div>
+
+      <textarea id="queryInput" rows="4" placeholder="例如：RAG 是什么？"></textarea>
+      <input id="topKInput" type="number" min="1" max="20" value="5" />
+      <button id="searchBtn" type="button">开始检索</button>
+
+      <div id="status"></div>
+      <div id="results"></div>
+    </div>
+
+    <script>
+      const queryInput = document.getElementById("queryInput");
+      const topKInput = document.getElementById("topKInput");
+      const searchBtn = document.getElementById("searchBtn");
+      const statusEl = document.getElementById("status");
+      const resultsEl = document.getElementById("results");
+
+      const setStatus = (message, isError = false) => {
+        statusEl.textContent = message;
+        statusEl.className = isError ? "error" : "";
+      };
+
+      const escapeHtml = (value) =>
+        String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;");
+
+      const renderResults = (answer, items) => {
+        if (!items.length) {
+          resultsEl.innerHTML = "<div>没有检索到结果。</div>";
+          return;
+        }
+        const answerHtml = answer
+          ? `
+              <div class="answer-card">
+                <div class="answer-title">千问解析</div>
+                <div class="answer-text">${escapeHtml(answer)}</div>
+              </div>
+            `
+          : "";
+        const html = items
+          .map(
+            (item) => `
+              <div class="result-card">
+                <div class="meta">source: ${escapeHtml(item.source)} | score: ${Number(item.score).toFixed(4)} | id: ${escapeHtml(item.id)}</div>
+                <div class="text">${escapeHtml(item.text)}</div>
+              </div>
+            `
+          )
+          .join("");
+        resultsEl.innerHTML = answerHtml + html;
+      };
+
+      searchBtn.addEventListener("click", async () => {
+        const query = queryInput.value.trim();
+        const topK = Number(topKInput.value || 5);
+
+        if (!query) {
+          setStatus("请输入查询问题。", true);
+          return;
+        }
+        if (!Number.isFinite(topK) || topK < 1 || topK > 20) {
+          setStatus("top_k 取值范围是 1 到 20。", true);
+          return;
+        }
+
+        searchBtn.disabled = true;
+        setStatus("检索并调用千问解析中，请稍候...");
+        resultsEl.innerHTML = "";
+
+        try {
+          const response = await fetch("/search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query, top_k: topK }),
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            const detail = data.detail || "检索失败";
+            throw new Error(detail);
+          }
+
+          setStatus(`解析完成，共召回 ${data.results.length} 条结果。`);
+          renderResults(data.answer, data.results);
+        } catch (error) {
+          setStatus(`检索失败: ${error.message}`, true);
+        } finally {
+          searchBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>

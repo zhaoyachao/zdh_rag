@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RAG 文档上传</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: #f5f7fa;
+      }
+      .container {
+        max-width: 720px;
+        margin: 48px auto;
+        background: #ffffff;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      }
+      h1 {
+        margin-top: 0;
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      .link {
+        color: #2563eb;
+        text-decoration: none;
+        font-size: 14px;
+      }
+      .hint {
+        color: #475569;
+        margin-bottom: 16px;
+      }
+      input[type="file"] {
+        display: block;
+        margin-bottom: 16px;
+      }
+      button {
+        background: #2563eb;
+        color: #ffffff;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: not-allowed;
+        background: #94a3b8;
+      }
+      #status {
+        margin-top: 16px;
+        color: #0f172a;
+        white-space: pre-wrap;
+      }
+      .ok {
+        color: #166534;
+      }
+      .error {
+        color: #b91c1c;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="topbar">
+        <h1>RAG 文档上传</h1>
+        <a class="link" href="/search-page">去查询页面</a>
+      </div>
+      <div class="hint">支持上传 .txt / .pdf / .md，上传后将写入向量库（Chroma）。</div>
+
+      <input id="fileInput" type="file" accept=".txt,.pdf,.md" />
+      <button id="uploadBtn" type="button">上传并写入向量库</button>
+      <div id="status"></div>
+    </div>
+
+    <script>
+      const fileInput = document.getElementById("fileInput");
+      const uploadBtn = document.getElementById("uploadBtn");
+      const statusEl = document.getElementById("status");
+
+      const setStatus = (message, ok = true) => {
+        statusEl.textContent = message;
+        statusEl.className = ok ? "ok" : "error";
+      };
+
+      uploadBtn.addEventListener("click", async () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          setStatus("请先选择一个文件。", false);
+          return;
+        }
+
+        uploadBtn.disabled = true;
+        setStatus("正在上传并处理，请稍候...");
+
+        try {
+          const formData = new FormData();
+          formData.append("file", file);
+
+          const response = await fetch("/ingest", {
+            method: "POST",
+            body: formData,
+          });
+
+          const data = await response.json();
+          if (!response.ok) {
+            const detail = data.detail || "上传失败";
+            throw new Error(detail);
+          }
+
+          setStatus(
+            `上传成功\n文件: ${data.filename}\n切片数: ${data.chunks}\n文档ID: ${data.document_id}\n集合: ${data.collection}`,
+            true
+          );
+        } catch (error) {
+          setStatus(`上传失败: ${error.message}`, false);
+        } finally {
+          uploadBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
